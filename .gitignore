@@ -21,3 +21,4 @@ backend/tutor
 playwright-report/
 test-results/
 frontend/public/engine/
+training-history*.json
