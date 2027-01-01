@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS attempts (
   move_ok boolean NOT NULL,
   played_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+ALTER TABLE attempts ADD COLUMN IF NOT EXISTS prediction text NOT NULL DEFAULT '';
 CREATE INDEX IF NOT EXISTS attempts_recent ON attempts (played_at DESC, id);
 CREATE TABLE IF NOT EXISTS games (
   id uuid PRIMARY KEY,

@@ -18,20 +18,23 @@ var idPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 var movePattern = regexp.MustCompile(`^[a-h][1-8][a-h][1-8][qrbn]?$`)
 
 type Submission struct {
-	ID      string `json:"id"`
-	Lesson  string `json:"lesson"`
-	Answer  *int   `json:"answer"`
-	Move    string `json:"move"`
-	Note    string `json:"note"`
-	Hinted  bool   `json:"hinted"`
-	Seconds int    `json:"seconds"`
+	ID         string `json:"id"`
+	Lesson     string `json:"lesson"`
+	Answer     *int   `json:"answer"`
+	Move       string `json:"move"`
+	Prediction string `json:"prediction"`
+	Note       string `json:"note"`
+	Hinted     bool   `json:"hinted"`
+	Seconds    int    `json:"seconds"`
 }
+
 type Attempt struct {
 	Submission
 	IdeaOK bool      `json:"ideaOK"`
 	MoveOK bool      `json:"moveOK"`
 	At     time.Time `json:"at"`
 }
+
 type Review struct {
 	Attempt  Attempt  `json:"attempt"`
 	Solution Solution `json:"solution"`
@@ -48,12 +51,17 @@ func (s *Server) grade(sub Submission) (Review, bool) {
 		return Review{}, false
 	}
 	fen, err := chess.FEN(l.FEN)
-	if err != nil || !legal(chess.NewGame(fen), sub.Move) {
+	if err != nil {
+		return Review{}, false
+	}
+	game := chess.NewGame(fen)
+	if !legal(game, sub.Move) || (sub.Prediction != "" && !legal(game, sub.Prediction)) {
 		return Review{}, false
 	}
 	a := Attempt{Submission: sub, IdeaOK: *sub.Answer == l.Answer, MoveOK: slices.Contains(l.Moves, sub.Move)}
 	return Review{a, l.Solution}, true
 }
+
 func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	var sub Submission
 	if !decode(w, r, &sub) {
@@ -66,12 +74,12 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	a := &rev.Attempt
 	// A retried HTTP request is the same attempt, even if its first response was lost.
-	err := s.db.QueryRow(r.Context(), `INSERT INTO attempts AS a(id,lesson,answer,move,note,hinted,seconds,idea_ok,move_ok)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)
+	err := s.db.QueryRow(r.Context(), `INSERT INTO attempts AS a(id,lesson,answer,move,prediction,note,hinted,seconds,idea_ok,move_ok)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
  ON CONFLICT(id) DO UPDATE SET id=a.id WHERE
- (a.lesson,a.answer,a.move,a.note,a.hinted,a.seconds) =
- (excluded.lesson,excluded.answer,excluded.move,excluded.note,excluded.hinted,excluded.seconds)
- RETURNING played_at`, a.ID, a.Lesson, *a.Answer, a.Move, a.Note, a.Hinted, a.Seconds, a.IdeaOK, a.MoveOK).Scan(&a.At)
+ (a.lesson,a.answer,a.move,a.prediction,a.note,a.hinted,a.seconds) =
+ (excluded.lesson,excluded.answer,excluded.move,excluded.prediction,excluded.note,excluded.hinted,excluded.seconds)
+ RETURNING played_at`, a.ID, a.Lesson, *a.Answer, a.Move, a.Prediction, a.Note, a.Hinted, a.Seconds, a.IdeaOK, a.MoveOK).Scan(&a.At)
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 409, "Попытка с таким номером уже записана.")
 		return
@@ -82,19 +90,21 @@ func (s *Server) submit(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, rev)
 }
+
 func scanAttempt(row pgx.Row) (Attempt, error) {
 	var a Attempt
 	var ans int
-	err := row.Scan(&a.ID, &a.Lesson, &ans, &a.Move, &a.Note, &a.Hinted, &a.Seconds, &a.IdeaOK, &a.MoveOK, &a.At)
+	err := row.Scan(&a.ID, &a.Lesson, &ans, &a.Move, &a.Prediction, &a.Note, &a.Hinted, &a.Seconds, &a.IdeaOK, &a.MoveOK, &a.At)
 	a.Answer = &ans
 	return a, err
 }
 
-const attemptQuery = `SELECT id::text,lesson,answer,move,note,hinted,seconds,idea_ok,move_ok,played_at FROM attempts`
+const attemptQuery = `SELECT id::text,lesson,answer,move,prediction,note,hinted,seconds,idea_ok,move_ok,played_at FROM attempts`
 
 func (s *Server) attempt(ctx context.Context, id string) (Attempt, error) {
 	return scanAttempt(s.db.QueryRow(ctx, attemptQuery+" WHERE id=$1", id))
 }
+
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(r.Context(), attemptQuery+" ORDER BY played_at,id")
 	if err != nil {
@@ -138,6 +148,7 @@ func (g Game) valid() bool {
 	}
 	return true
 }
+
 func (s *Server) games(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.db.Query(r.Context(), `SELECT id::text,title,side,moves FROM games ORDER BY added_at DESC`)
 	if err != nil {
@@ -160,6 +171,7 @@ func (s *Server) games(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 200, data)
 }
+
 func (s *Server) saveGame(w http.ResponseWriter, r *http.Request) {
 	var g Game
 	if !decode(w, r, &g) {
@@ -181,6 +193,7 @@ func (s *Server) saveGame(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 201, g)
 }
+
 func (s *Server) deleteGame(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if !idPattern.MatchString(id) {

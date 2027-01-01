@@ -25,6 +25,7 @@ func testApp(t *testing.T) *Server {
 	}
 	return s
 }
+
 func TestLessonBank(t *testing.T) {
 	s := testApp(t)
 	if len(s.lessons) != 30 {
@@ -55,6 +56,7 @@ func TestLessonBank(t *testing.T) {
 		})
 	}
 }
+
 func TestChecksMovesAndIdeaIndependently(t *testing.T) {
 	s := testApp(t)
 	answer := 0
@@ -63,6 +65,11 @@ func TestChecksMovesAndIdeaIndependently(t *testing.T) {
 	if !ok || r.Attempt.IdeaOK || !r.Attempt.MoveOK {
 		t.Fatal("wrong scoring")
 	}
+	sub.Prediction = "e2e4"
+	if _, ok := s.grade(sub); ok {
+		t.Fatal("illegal prediction")
+	}
+	sub.Prediction = ""
 	for _, m := range []string{"e2e4", "f6f2", "g1g1", "f1f8", "a9a8", "g1f3q", ""} {
 		sub.Move = m
 		if _, ok := s.grade(sub); ok {
@@ -70,6 +77,7 @@ func TestChecksMovesAndIdeaIndependently(t *testing.T) {
 		}
 	}
 }
+
 func call(h http.Handler, method, path, body string) *httptest.ResponseRecorder {
 	r := httptest.NewRequest(method, "http://localhost/api/"+path, strings.NewReader(body))
 	r.Header.Set("X-Chess-Tutor", "1")
@@ -77,6 +85,7 @@ func call(h http.Handler, method, path, body string) *httptest.ResponseRecorder 
 	h.ServeHTTP(w, r)
 	return w
 }
+
 func TestBoundary(t *testing.T) {
 	s := testApp(t)
 	h := s.routes(t.TempDir())
@@ -97,6 +106,7 @@ func TestBoundary(t *testing.T) {
 		t.Fatal("password not enforced")
 	}
 }
+
 func TestDB(t *testing.T) {
 	url := os.Getenv("TEST_DATABASE_URL")
 	if url == "" {
@@ -118,7 +128,7 @@ func TestDB(t *testing.T) {
 	defer db.Exec(ctx, "DELETE FROM attempts WHERE id=$1", id)
 	defer db.Exec(ctx, "DELETE FROM games WHERE id=$1", id)
 	h := s.routes(t.TempDir())
-	data := fmt.Sprintf(`{"id":"%s","lesson":"step-01","move":"g1f3","answer":1,"seconds":14,"note":"Тест"}`, id)
+	data := fmt.Sprintf(`{"id":"%s","lesson":"step-01","move":"g1f3","prediction":"g8e7","answer":1,"seconds":14,"note":"Тест"}`, id)
 	for range 2 {
 		w := call(h, "POST", "attempts", data)
 		if w.Code != 200 || !strings.Contains(w.Body.String(), `"moveOK":true`) {
