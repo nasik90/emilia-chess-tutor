@@ -1,0 +1,38 @@
+name: Test app
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      POSTGRES_PASSWORD: local_ci_only
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - name: Run unit tests, build and start both containers
+        run: docker compose up --wait --build
+      - name: Test HTTP, analysis assets and persistent history
+        run: |
+          set -euo pipefail
+          curl -fsS http://127.0.0.1:8080/healthz
+          curl -fsS http://127.0.0.1:8080/ | grep 'Ход конём'
+          curl -fsS http://127.0.0.1:8080/engine/stockfish-19-lite-single.wasm -o /dev/null
+          curl -fsS http://127.0.0.1:8080/api/course | jq -e '(.lessons | length) == 30'
+          curl -fsS -H 'Content-Type: application/json' -H 'X-Chess-Tutor: 1' \
+            -d '{"id":"c6c791bd-490e-4e8d-aef4-55703fd56a36","lesson":"step-01","move":"g1f3","answer":1,"prediction":"g8e7"}' \
+            http://127.0.0.1:8080/api/attempts | jq -e '.attempt.ideaOK and .attempt.moveOK'
+          docker compose down
+          docker compose up --wait
+          curl -fsS http://127.0.0.1:8080/api/attempts | jq -e 'length == 1 and .[0].prediction == "g8e7"'
+      - if: failure()
+        run: docker compose logs --tail 40
+      - if: always()
+        run: docker compose down --volumes
