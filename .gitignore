@@ -20,3 +20,4 @@ private/
 backend/tutor
 playwright-report/
 test-results/
+frontend/public/engine/
